@@ -1,5 +1,8 @@
 from pathlib import Path
 import configparser
+import os
+import sys
+import time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -13,29 +16,31 @@ import re
 
 # ==========================================
 # TC-TEL-05: SEND EMAIL
-#exp result: To verify that a Telemarketer can send an email to a lead using an email template.
+# exp result: To verify that a Telemarketer can send an email to a lead using an email template.
 # ==========================================
 
 # TEST ACCOUNT CREDENTIALS
-EMAIL = "nagmamahalivan@gmail.com"
-PASSWORD = "ABCabc123!"
+# Environment variables (TEST_EMAIL / TEST_PASSWORD) override the defaults below.
+EMAIL = os.getenv("TEST_EMAIL", "nagmamahalivan@gmail.com")
+PASSWORD = os.getenv("TEST_PASSWORD", "ABCabc123!")
 
 # TEST DATA
-LEAD_NAME = "Northstar Storage Demo 0416"
-EXPECTED_RECIPIENT = "lead0416@demo-business0416.example"
+LEAD_NAME = "Willow Boutique Demo 0418"
+EXPECTED_RECIPIENT = "lead0418@demo-business0418.example"
 
 # Subject template from TC-TEL-05 Test Input (fallback to eligibility subject if needed)
-SUBJECT_TEMPLATE = (
-    "Introducing Our New Energy-Efficient Hot Water System!"
-)
+SUBJECT_TEMPLATE = "Introducing Our New Energy-Efficient Hot Water System!"
 FALLBACK_SUBJECT_TEMPLATE = (
     "Congratulations! You're Eligible for a Free Hot Water System Upgrade"
 )
 
 WEBSITE = "https://sortrleaddistribution-client.onrender.com/"
 
+# Used only if the name can't be read from the sidebar
+FALLBACK_TELEMARKETER_NAME = "Ivan Mapagmahal"
 
-def get_microsip_number(fallback: str = "1300 000 000") -> str:
+
+def get_microsip_number(fallback: str = "") -> str:
     """Attempt to read the account username/number from MicroSIP's microsip.ini."""
     candidate_paths = [
         Path.home() / "AppData" / "Roaming" / "MicroSIP" / "microsip.ini",
@@ -46,7 +51,28 @@ def get_microsip_number(fallback: str = "1300 000 000") -> str:
     for ini_path in candidate_paths:
         if ini_path.exists():
             config = configparser.ConfigParser(interpolation=None)
-            config.read(ini_path, encoding="utf-8-sig")
+
+            # MicroSIP may save this file as UTF-16, UTF-8 with a BOM,
+            # or a legacy Windows code page. Detect the encoding from
+            # the file bytes instead of assuming UTF-8.
+            raw = ini_path.read_bytes()
+            if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+                encodings = ("utf-16", "utf-8-sig", "cp1252")
+            elif raw.startswith(b"\xef\xbb\xbf"):
+                encodings = ("utf-8-sig", "utf-16", "cp1252")
+            else:
+                encodings = ("utf-8", "utf-16", "cp1252")
+
+            for encoding in encodings:
+                try:
+                    config.read_string(raw.decode(encoding))
+                    break
+                except (UnicodeDecodeError, configparser.Error):
+                    config.clear()
+            else:
+                print(f"Could not decode MicroSIP config: {ini_path}")
+                continue
+
             for section in config.sections():
                 if section.lower().startswith("account"):
                     number = (
@@ -87,6 +113,133 @@ def is_logged_out(drv):
     return bool(drv.find_elements(By.CSS_SELECTOR, 'input[type="email"]'))
 
 
+def get_logged_in_name(drv, fallback):
+    """Read the telemarketer's name from the sidebar (the line above 'Telemarketer')."""
+    try:
+        name = drv.execute_script(
+            """
+            const nodes = document.querySelectorAll('aside *');
+            for (const el of nodes) {
+                if (el.children.length === 0 &&
+                    el.textContent.trim() === 'Telemarketer') {
+                    const prev = el.previousElementSibling;
+                    if (prev && prev.textContent.trim()) {
+                        return prev.textContent.trim();
+                    }
+                }
+            }
+            return '';
+            """
+        )
+        return name or fallback
+    except Exception:
+        return fallback
+
+
+def get_lead_details(row, fallback_name):
+    """Read the lead ID and Name straight from the target row's DataGrid cells."""
+
+    def cell(field, fallback=""):
+        try:
+            return (
+                row.find_element(By.CSS_SELECTOR, f'[data-field="{field}"]')
+                .text.strip()
+                or fallback
+            )
+        except Exception:
+            return fallback
+
+    return {
+        "id": cell("id"),
+        "name": cell("name", fallback_name),
+    }
+
+
+def verify_sent_email(drv, wait_obj, recipient, subject):
+    """Open Emails and verify that the recipient appears in the sent-email log."""
+    print("\nStep 20: Verifying the sent email in Emails...")
+
+    # Make sure the "Send An Email" modal is gone so it can't block the sidebar
+    try:
+        WebDriverWait(drv, 10).until(
+            EC.invisibility_of_element_located(
+                (By.XPATH, "//*[normalize-space()='Send An Email']")
+            )
+        )
+    except TimeoutException:
+        drv.find_element(By.TAG_NAME, "body").send_keys(Keys.ESCAPE)
+        time.sleep(1)
+
+    # Target the actual menu link (<a href="/AgentEmails">), not the label text
+    emails_link = wait_obj.until(
+        EC.presence_of_element_located(
+            (By.CSS_SELECTOR, 'a.ps-menu-button[href="/AgentEmails"]')
+        )
+    )
+    drv.execute_script(
+        "arguments[0].scrollIntoView({block: 'center'});", emails_link
+    )
+    try:
+        emails_link.click()
+    except ElementClickInterceptedException:
+        drv.execute_script("arguments[0].click();", emails_link)
+
+    wait_obj.until(EC.url_contains("AgentEmails"))
+
+    recipient_literal = xpath_literal(recipient)
+    row_xpath = (
+        f"//*[@role='row' and .//*[contains(normalize-space(.), {recipient_literal})]]"
+        f" | //tr[.//*[contains(normalize-space(.), {recipient_literal})]]"
+    )
+
+    email_row = None
+    for attempt in range(1, 4):
+        try:
+            # If the Emails page has a search field, use it to narrow the result.
+            search_fields = drv.find_elements(
+                By.CSS_SELECTOR, 'input[placeholder="Search"]'
+            )
+            if search_fields:
+                search_fields[-1].clear()
+                search_fields[-1].send_keys(recipient)
+
+            email_row = WebDriverWait(drv, 20).until(
+                EC.visibility_of_element_located((By.XPATH, row_xpath))
+            )
+            break
+        except TimeoutException:
+            if attempt == 3:
+                raise RuntimeError(
+                    "The Emails page still has no row for "
+                    f"{recipient} after three refresh attempts."
+                )
+            print(
+                f"Recipient not visible in Emails yet; refreshing "
+                f"(attempt {attempt + 1}/3)..."
+            )
+            drv.refresh()
+            time.sleep(2)
+
+    if email_row is None:
+        raise RuntimeError(f"Could not locate the sent email row for {recipient}.")
+
+    row_text = email_row.text.strip()
+
+    if recipient.lower() not in row_text.lower():
+        raise RuntimeError(
+            f"The Emails log row did not contain the expected recipient: {recipient}"
+        )
+
+    print("TEST PASSED: Sent email found for recipient:", recipient)
+
+    # Subject may not be displayed in every table layout. Verify it when visible,
+    # but the recipient check remains the required delivery assertion.
+    if subject.lower() in row_text.lower():
+        print("Subject verified in Emails log:", subject)
+    else:
+        print("Subject was not visible in the Emails row; recipient was verified.")
+
+
 try:
     print()
     print("==========================================")
@@ -105,6 +258,11 @@ try:
     # ==========================================
 
     print("\nStep 2: Logging in...")
+
+    if not EMAIL or not PASSWORD:
+        raise RuntimeError(
+            "Missing credentials. Set TEST_EMAIL and TEST_PASSWORD environment variables."
+        )
 
     wait.until(
         EC.visibility_of_element_located((By.CSS_SELECTOR, 'input[type="email"]'))
@@ -166,6 +324,10 @@ try:
     )
 
     print("TEST PASSED: Target lead found.")
+
+    # Read the exact lead ID / Name from the row
+    lead_info = get_lead_details(target_row, LEAD_NAME)
+    print("Lead ID:", lead_info["id"], "| Lead Name:", lead_info["name"])
 
     # ==========================================
     # STEP 6: VERIFY RECIPIENT
@@ -375,19 +537,26 @@ try:
     print("Message characters:", len(message_text))
 
     # ==========================================
-    # STEP 13: DEFINE PLACEHOLDER VALUES
+    # STEP 13: DEFINE PLACEHOLDER VALUES (from real app data)
     # ==========================================
 
     print("\nStep 12: Preparing placeholder replacements...")
 
-    MICROSIP_NUMBER = get_microsip_number(fallback="1300 000 000")
-    print("MicroSIP contact number:", MICROSIP_NUMBER)
+    MICROSIP_NUMBER = get_microsip_number(fallback="")
+    TELEMARKETER_NAME = get_logged_in_name(driver, FALLBACK_TELEMARKETER_NAME)
+
+    # Contact info: MicroSIP number if found, otherwise the account email
+    CONTACT_INFO = MICROSIP_NUMBER or EMAIL
+
+    print("Customer name:     ", lead_info["name"])
+    print("Telemarketer name: ", TELEMARKETER_NAME)
+    print("Contact info:      ", CONTACT_INFO)
 
     PLACEHOLDER_VALUES = {
-        "[Customer's Name]": "Kerby Bruza",
-        "[Your Contact Information]": MICROSIP_NUMBER,
-        "[Your Website URL]": "https://example.com",
-        "[Telemarketer Name]": "Flores, Christian Joseph M.",
+        "[Customer's Name]": lead_info["name"],      # exact lead name from the row
+        "[Your Contact Information]": CONTACT_INFO,  # MicroSIP number / account email
+        "[Your Website URL]": WEBSITE,               # the app URL
+        "[Telemarketer Name]": TELEMARKETER_NAME,    # logged-in user from sidebar
     }
 
     # ==========================================
@@ -396,10 +565,26 @@ try:
 
     print("\nStep 13: Editing email placeholders...")
 
+    required_placeholders = [
+        "[Customer's Name]",
+        "[Your Contact Information]",
+        "[Your Website URL]",
+        "[Telemarketer Name]",
+    ]
+    missing_placeholders = [
+        placeholder
+        for placeholder in required_placeholders
+        if placeholder not in message_text
+    ]
+    if missing_placeholders:
+        raise RuntimeError(
+            "The selected template is missing required placeholders: "
+            + ", ".join(missing_placeholders)
+        )
+
     for placeholder, replacement in PLACEHOLDER_VALUES.items():
-        if placeholder in message_text:
-            message_text = message_text.replace(placeholder, replacement)
-            print(f"Replaced {placeholder}")
+        message_text = message_text.replace(placeholder, replacement)
+        print(f"Replaced {placeholder} -> {replacement}")
 
     # ==========================================
     # STEP 15: UPDATE EMAIL MESSAGE
@@ -411,12 +596,39 @@ try:
         EC.visibility_of_element_located((By.XPATH, text_area_xpath))
     )
 
-    text_area.click()
-    text_area.send_keys(Keys.CONTROL, "a")
-    text_area.send_keys(Keys.BACKSPACE)
-    text_area.send_keys(message_text)
+    # Use the native setter plus input/change events so React-controlled
+    # textareas receive the update reliably.
+    driver.execute_script(
+        """
+        const textarea = arguments[0];
+        const value = arguments[1];
+        const setter = Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype, 'value'
+        ).set;
+        setter.call(textarea, value);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        textarea.dispatchEvent(new Event('change', { bubbles: true }));
+        """,
+        text_area,
+        message_text,
+    )
 
     updated_message = text_area.get_attribute("value") or ""
+
+    # If the controlled textarea rejected the JavaScript update, use a normal
+    # Selenium edit and verify the final value before continuing.
+    if updated_message != message_text:
+        text_area.click()
+        text_area.send_keys(Keys.CONTROL, "a")
+        text_area.send_keys(Keys.BACKSPACE)
+        text_area.send_keys(message_text)
+        updated_message = text_area.get_attribute("value") or ""
+
+    if updated_message != message_text:
+        raise RuntimeError(
+            "The email textarea did not accept the fully edited message. "
+            "The email was NOT sent."
+        )
 
     print("\nUpdated email message:")
     print("------------------------------------------")
@@ -544,17 +756,19 @@ try:
         print("Confirmation:", success_message.text)
         print("------------------------------------------")
 
-    except TimeoutException:
-        print("------------------------------------------")
-        print("No recognizable success message was detected.")
-        print("Check for validation errors or whether the modal closed.")
-        print("Verify the email in the application or backend logs.")
-        print("------------------------------------------")
+        verify_sent_email(driver, wait, EXPECTED_RECIPIENT, selected_subject)
+
+    except TimeoutException as error:
+        raise RuntimeError(
+            "Email submission could not be verified: no success confirmation appeared."
+        ) from error
 
     # ==========================================
     # STEP 21: FINAL SUMMARY
     # ==========================================
-
+    print("\n===================================")
+    print("TC-TEL-05 SUMMARY")
+    print("===================================")
     print("\n==========================================")
     print("TC-TEL-05: AUTOMATION FINISHED")
     print("Login successful.")
@@ -562,20 +776,28 @@ try:
     print("Recipient checked.")
     print("Subject template selected.")
     print("Placeholders replaced and verified.")
-    print("Send action attempted.")
-    print("Confirm success message & sent emails log in app.")
+    print("Send action completed.")
+    print("Sent email verified in Emails log.")
     print("==========================================")
 
 except TimeoutException:
     print("\nTC-TEL-05: TEST FAILED")
     print("A required element did not appear in time.")
     print("Current URL:", driver.current_url)
+    sys.exit(1)
 
 except Exception as error:
     print("\nTC-TEL-05: TEST FAILED")
     print("Error type:", type(error).__name__)
     print("Error details:", error)
+    sys.exit(1)
 
 finally:
-    input("\nPress Enter to close the browser...")
+    # Keep the browser open so you can inspect the Emails page.
+    # Set KEEP_BROWSER_OPEN=0 (e.g. for CI runs) to close it automatically.
+    if os.getenv("KEEP_BROWSER_OPEN", "1") == "1":
+        try:
+            input("\nPress Enter to close the browser...")
+        except EOFError:
+            pass
     driver.quit()
