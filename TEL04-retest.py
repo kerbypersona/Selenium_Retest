@@ -318,7 +318,7 @@ def digits(text):
 try:
     print()
     print("==========================================")
-    print("TC-WALD-08: UPDATE CALL DISPOSITION FOR 10 LEADS")
+    print("TEL04: UPDATE CALL DISPOSITION FOR 10 LEADS")
     print("==========================================")
 
     # ==========================================
@@ -354,7 +354,7 @@ try:
         if len(set(keys)) != len(keys):
             print("Duplicate lead rows were found.")
         print("------------------------------------------")
-        print(f"TC-WALD-08: TEST FAILED - exactly {EXPECTED_LEAD_COUNT} leads are not assigned.")
+        print(f"TEL04: TEST FAILED - exactly {EXPECTED_LEAD_COUNT} leads are not assigned.")
         print("Updates were not started.")
         print("------------------------------------------")
     else:
@@ -455,7 +455,7 @@ try:
         # ==========================================
 
         print("\n===================================")
-        print("TC-WALD-08 SUMMARY")
+        print("TEL04 SUMMARY")
         print("===================================")
         for label, status, note in results:
             print(f"{status:<9} | {label:<14} | {note}")
@@ -467,17 +467,17 @@ try:
         print(f"Leads updated : {len(updated_keys)}/{EXPECTED_LEAD_COUNT}")
         print(f"Leads verified: {verified}/{EXPECTED_LEAD_COUNT}")
         if all_updated and all_verified and count_ok:
-            print("TC-WALD-08: TEST PASSED")
+            print("TEL04: TEST PASSED")
             print(f"All {EXPECTED_LEAD_COUNT} leads were updated to '{CALL_DISPOSITION}' "
                   f"with phone {PHONE_NUMBER} and the remarks saved.")
         else:
-            print("TC-WALD-08: TEST FAILED")
+            print("TEL04: TEST FAILED")
         print("-----------------------------------")
 
 except TimeoutException:
     print()
     print("==========================================")
-    print("TC-WALD-08: TEST FAILED")
+    print("TEL04: TEST FAILED")
     print("A required element did not appear in time.")
     print("Current URL:", driver.current_url)
     print("Check the last printed step for the failure.")
