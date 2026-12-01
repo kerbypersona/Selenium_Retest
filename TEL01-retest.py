@@ -10,7 +10,7 @@ from selenium.common.exceptions import TimeoutException
 # ==========================================
 
 # TEST DATA
-EMAIL = "nagmamahalivan@gmail.com"
+EMAIL = "erenyeager@google.com"
 PASSWORD = "ABCabc123!"
 
 # ==========================================
@@ -28,6 +28,8 @@ options.add_argument("--force-device-scale-factor=0.8")
 driver = webdriver.Chrome(options=options)
 
 wait = WebDriverWait(driver, 60)
+summary_status = "NOT RUN"
+summary_note = "Test did not complete."
 
 try:
 
@@ -116,6 +118,8 @@ try:
         print("Telemarketer successfully logged in.")
         print("Telemarketer Dashboard is displayed with 10 assigned Leads.")
         print("-----------------------------------")
+        summary_status = "PASSED"
+        summary_note = "Telemarketer Dashboard displayed with 10 assigned Leads."
 
     else:
 
@@ -124,6 +128,8 @@ try:
         print("TEST FAILED")
         print("Telemarketer Dashboard is not displayed.")
         print("-----------------------------------")
+        summary_status = "FAILED"
+        summary_note = "Telemarketer Dashboard is not displayed."
 
 except TimeoutException:
 
@@ -132,6 +138,8 @@ except TimeoutException:
     print("TEST FAILED")
     print("Telemarketer Dashboard did not load within 60 seconds.")
     print("-----------------------------------")
+    summary_status = "FAILED"
+    summary_note = "Telemarketer Dashboard did not load within 60 seconds."
     
 except Exception as error:
 
@@ -141,8 +149,22 @@ except Exception as error:
     print("An unexpected error occurred.")
     print(error)
     print("-----------------------------------")
+    summary_status = "FAILED"
+    summary_note = f"Unexpected error: {error}"
 
 finally:
+    # ==========================================
+    # SUMMARY
+    # ==========================================
+    print("\n===================================")
+    print("TEL01 SUMMARY")
+    print("===================================")
+    print(f"{summary_status:<8} | Valid login and dashboard check")
+    print(f"Details: {summary_note}")
+    print("-----------------------------------")
+    print(f"TEL01: TEST {summary_status}")
+    print("-----------------------------------")
+
 
     input("\nPress Enter to close the browser...")
 
