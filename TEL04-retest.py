@@ -480,8 +480,11 @@ except Exception as error:
     print("Error details:", error)
 
 finally:
-    input("\nPress Enter to close the browser...")
-    try:
-        driver.quit()
-    except Exception:
-        pass
+    # Keep the browser open so you can inspect the Emails page.
+    # Set KEEP_BROWSER_OPEN=0 (e.g. for CI runs) to close it automatically.
+    if os.getenv("KEEP_BROWSER_OPEN", "1") == "1":
+        try:
+            input("\nPress Enter to close the browser...")
+        except EOFError:
+            pass
+    driver.quit()
