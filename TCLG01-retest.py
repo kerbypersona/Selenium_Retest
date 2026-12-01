@@ -16,7 +16,7 @@ EMAIL = "bsitgroup3@gmail.com"
 PASSWORD = "ABCabc123!"
 
 # Use unique test data for each run
-LEAD_NAME = "Pallasigui, John Rey D."
+LEAD_NAME = "Yeager, Eren."
 LEAD_TYPE = "Schools"
 PHONE = "0467 696 767"
 STREET = "BSIT 3C"
@@ -32,9 +32,10 @@ driver = webdriver.Chrome()
 driver.maximize_window()
 
 wait = WebDriverWait(driver, 60)
+results = []  # (check, status, note)
 
 try:
-    print("SCENARIO 2: ADD A NEW LEAD")
+    print("TCLG01: ADD A NEW LEAD")
     print("-----------------------------------")
 
     # ==========================================
@@ -242,6 +243,7 @@ try:
     print("Success message: New lead added!")
     print(f"Lead created: {LEAD_NAME}")
     print("-----------------------------------")
+    results.append(("Success message", "PASSED", "New lead added! message displayed."))
 
     # ==========================================
     # STEP 17: WAIT FOR SUCCESS POPUP TO CLOSE
@@ -297,8 +299,10 @@ try:
         print(f"Verified lead: {LEAD_NAME}")
         print("The lead was added and is visible on the Leads page.")
         print("-----------------------------------")
+        results.append(("Database record check", "PASSED", f"Verified lead: {LEAD_NAME}"))
 
 except TimeoutException:
+    results.append(("Test execution", "FAILED", "A required element did not appear in time."))
     print("-----------------------------------")
     print("TCLG01: TEST FAILED")
     print("A lead did not appear on the Leads page.")
@@ -307,6 +311,7 @@ except TimeoutException:
     print("-----------------------------------")
 
 except Exception as error:
+    results.append(("Test execution", "FAILED", str(error)))
     print("-----------------------------------")
     print("TCLG01: TEST FAILED")
     print("An unexpected error occurred:")
@@ -314,5 +319,24 @@ except Exception as error:
     print("-----------------------------------")
 
 finally:
+    # ==========================================
+    # SUMMARY
+    # ==========================================
+    print("\n===================================")
+    print("TCLG01 SUMMARY")
+    print("===================================")
+
+    for check, status, note in results:
+        print(f"{status:<8} | {check:<24} | {note}")
+
+    failed = [result for result in results if result[1] == "FAILED"]
+    print("-----------------------------------")
+    if failed:
+        print("TCLG01: TEST FAILED")
+        print("Failing checks: " + ", ".join(result[0] for result in failed))
+    else:
+        print("TCLG01: TEST PASSED")
+    print("-----------------------------------")
+
     input("\nPress Enter to close the browser...")
     driver.quit()
