@@ -45,6 +45,8 @@ SCENARIOS = [
     {"label": "Email empty",            "blank": "emailaddress",    "required": True},
     {"label": "Call Disposition empty", "blank": "calldisposition", "required": True},
     {"label": "Remarks empty",          "blank": "remarks",         "required": True},
+    # Clear every field in VALID_DATA and verify the form blocks submission.
+    {"label": "All required fields empty", "blank": "ALL", "required": True},
 ]
 
 LEADS_MENU_XPATH = (
@@ -363,7 +365,7 @@ def field_exists(field):
 
 
 def fill_form(blank_field):
-    """Step 2: Fill lead details while leaving `blank_field` empty."""
+    """Step 2: Fill lead details, or clear every field when `blank_field` is `ALL`."""
     for field, value in VALID_DATA.items():
         target_value = "" if blank_field == "ALL" or field == blank_field else value
 
@@ -438,15 +440,23 @@ try:
     login()
     print("Login successful.")
 
+    # Open the edit modal once. Each scenario reuses this same modal whenever
+    # validation keeps it open, allowing the field checks to run continuously.
+    open_update_modal()
+    print("  'Update Lead' modal displayed.")
+
     for number, scenario in enumerate(SCENARIOS, start=1):
         label = scenario["label"]
         blank_field = scenario["blank"]
         print(f"\n[{number}/{len(SCENARIOS)}] {label}")
 
         try:
-            # STEP 1: Click "Update" icon on a lead -> Update Lead modal displays
-            open_update_modal()
-            print("  'Update Lead' modal displayed.")
+            # Reuse the current modal. Reopen the edit form only if a previous
+            # submission closed it, such as when an invalid update was accepted.
+            if not modal_is_open():
+                print("  Edit modal is closed; reopening it for this scenario.")
+                open_update_modal()
+                print("  'Update Lead' modal displayed.")
 
             if (
                 blank_field != "ALL"
@@ -457,9 +467,12 @@ try:
                 print("  N/A: field not found on the Update Lead modal.")
                 continue
 
-            # STEP 2: Fill in lead details while leaving one field empty
+            # STEP 2: Fill in lead details, or leave every field empty for the ALL scenario
             fill_form(blank_field)
-            print(f"  Lead details filled with '{blank_field}' left empty.")
+            if blank_field == "ALL":
+                print("  All lead fields cleared; submitting the form with every required field empty.")
+            else:
+                print(f"  Lead details filled with '{blank_field}' left empty.")
 
             # STEP 3: Click "Submit" button
             submit_button = wait.until(
