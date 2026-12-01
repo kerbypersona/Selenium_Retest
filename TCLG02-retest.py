@@ -45,6 +45,8 @@ SCENARIOS = [
     {"label": "City blank",     "blank": "city",         "required": True},
     {"label": "Postcode blank", "blank": "postcode",     "required": True},
     {"label": "Email blank",    "blank": "emailaddress", "required": True},
+    # Check the form when every required field is empty at the same time.
+    {"label": "All required fields blank", "blank": "ALL", "required": True},
 ]
 
 ADD_LEAD_XPATH = "//*[normalize-space()='Add New Lead']"
