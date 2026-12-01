@@ -23,8 +23,8 @@ TL_PASSWORD = "ABCabc123!"
 WEBSITE = "https://sortrleaddistribution-client.onrender.com/"
 
 # TEST INPUTS FROM TC-TL-03
-NEW_USER_NAME = "Never Left"
-NEW_USER_EMAIL = "ALwaysright@sorttr.com"
+NEW_USER_NAME = "Eren Yeager"
+NEW_USER_EMAIL = "erenyeager@google.com"
 NEW_USER_PASSWORD = "ABCabc123!"
 NEW_USER_ROLE = "Telemarketer"
 
@@ -39,6 +39,7 @@ options.add_argument("--force-device-scale-factor=1")
 driver = webdriver.Chrome(options=options)
 wait = WebDriverWait(driver, 60)
 short_wait = WebDriverWait(driver, 10)
+results = []  # (check, status, note)
 
 
 def safe_click(element):
@@ -64,6 +65,17 @@ def click_add_new_user_menu():
         "//a[contains(@class, 'ps-menu-button') and "
         ".//span[contains(@class, 'ps-menu-label') and normalize-space()='Add New User']]"
         " | //span[contains(@class, 'ps-menu-label') and normalize-space()='Add New User']"
+    )
+    target = wait.until(EC.element_to_be_clickable((By.XPATH, menu_item_xpath)))
+    safe_click(target)
+
+
+def click_users_menu():
+    """Open the Users page from the sidebar after creating a user."""
+    menu_item_xpath = (
+        "//a[contains(@class, 'ps-menu-button') and "
+        ".//span[contains(@class, 'ps-menu-label') and normalize-space()='Users']]"
+        " | //span[contains(@class, 'ps-menu-label') and normalize-space()='Users']"
     )
     target = wait.until(EC.element_to_be_clickable((By.XPATH, menu_item_xpath)))
     safe_click(target)
@@ -213,34 +225,71 @@ try:
     except TimeoutException:
         print("WARNING: No explicit success message banner/toast appeared within timeout.")
 
+    # STEP 6: OPEN USERS PAGE AND VERIFY THE NEW USER
+    print("\nStep 6: Opening Users page to verify the new user...")
+    click_users_menu()
+    results.append(("Users page navigation", "PASSED", "Users page opened after user creation."))
+
+    user_locator = (
+        By.XPATH,
+        f"//*[contains(normalize-space(.), '{NEW_USER_EMAIL}') "
+        f"or contains(normalize-space(.), '{NEW_USER_NAME}')]",
+    )
     user_in_list = bool(
-        driver.find_elements(
-            By.XPATH,
-            f"//*[contains(normalize-space(.), '{NEW_USER_EMAIL}') or contains(normalize-space(.), '{NEW_USER_NAME}')]",
-        )
+        wait.until(lambda d: d.find_elements(*user_locator))
     )
 
+    if user_in_list:
+        print(f"New user verified on Users page: {NEW_USER_NAME} ({NEW_USER_EMAIL})")
+    else:
+        print("New user was not found on the Users page.")
+
     if success_found and user_in_list:
-        print("\nTC-TL-03: TEST PASSED (Success message show, user account added, and visible).")
+        print("\nTC-TL-03: TEST PASSED (Success message shown, user account added, and visible).")
+        results.append(("User verification", "PASSED", "New user was found on the Users page."))
     elif success_found or user_in_list:
         print("\nTC-TL-03: TEST PASSED* (Partial confirmation; verify both toast and user list).")
+        results.append(("User verification", "PASSED*", "Only one of success confirmation or Users-page verification was found."))
     else:
         print("\nTC-TL-03: TEST FAILED (Upon submitting new user, confirmation did not display).")
+        results.append(("User verification", "FAILED", "Success confirmation and Users-page verification were not found."))
 
 except TimeoutException:
+    results.append(("Test execution", "FAILED", "A required element did not appear in time."))
     print("\nTC-TL-03: TEST FAILED")
     print("A required element did not appear in time.")
     print("Current URL:", driver.current_url)
 
 except WebDriverException as error:
+    results.append(("Test execution", "FAILED", f"WebDriverException: {error}"))
     print("\nTC-TL-03: TEST FAILED (WebDriverException)")
     print(error)
 
 except Exception as error:
+    results.append(("Test execution", "FAILED", f"{type(error).__name__}: {error}"))
     print("\nTC-TL-03: TEST FAILED")
     print("Error type:", type(error).__name__)
     print("Error details:", error)
 
 finally:
+    # ==========================================
+    # SUMMARY
+    # ==========================================
+    print("\n===================================")
+    print("TC-TL-03 SUMMARY")
+    print("===================================")
+
+    for check, status, note in results:
+        print(f"{status:<8} | {check:<20} | {note}")
+
+    failed = [result for result in results if result[1] == "FAILED"]
+    print("-----------------------------------")
+    if failed:
+        print("TC-TL-03: TEST FAILED")
+        print("Failing checks: " + ", ".join(result[0] for result in failed))
+    else:
+        print("TC-TL-03: TEST PASSED")
+    print("-----------------------------------")
+
     input("\nPress Enter to close the browser...")
     driver.quit()
